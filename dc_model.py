@@ -11,7 +11,7 @@ from sklearn.metrics import confusion_matrix, precision_recall_fscore_support
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "datasets" / "organic" / "esp32_dc_v1"
-OUT = ROOT / "models" / "dc_v1"
+OUT = ROOT / "models" / "dc_v2"
 STATES = ("standby", "fan", "fan_lamp")
 
 
@@ -39,7 +39,12 @@ def scores(bundle, x, states):
 def metrics(labels, predictions):
     p, r, f, _ = precision_recall_fscore_support(labels, predictions, average="binary", zero_division=0)
     tn, fp, fn, tp = confusion_matrix(labels, predictions, labels=[0, 1]).ravel()
-    return {"precision": float(p), "recall": float(r), "f1": float(f),
+    _, _, macro_f1, _ = precision_recall_fscore_support(
+        labels, predictions, labels=[0, 1], average="macro", zero_division=0)
+    return {"accuracy": float((tn + tp) / (tn + fp + fn + tp)),
+            "macro_f1": float(macro_f1),
+            "correct": int(tn + tp), "total": int(tn + fp + fn + tp),
+            "precision": float(p), "recall": float(r), "f1": float(f),
             "true_negative": int(tn), "false_positive": int(fp),
             "false_negative": int(fn), "true_positive": int(tp)}
 
@@ -53,17 +58,27 @@ def train():
         models[state] = IsolationForest(n_estimators=200, max_samples=256,
                                        contamination="auto", random_state=42, n_jobs=1)
         models[state].fit(x[states == state])
-    bundle = {"version": "dc_v1", "models": models, "features": ["voltage_v", "current_a"]}
-    _, vx, vs, vy = load_split("validation.csv")
+    bundle = {"version": "dc_v2", "models": models, "features": ["voltage_v", "current_a"]}
+    validation_rows, vx, vs, vy = load_split("validation.csv")
     s = scores(bundle, vx, vs)
-    candidates = np.unique(np.quantile(s, np.linspace(0.50, 0.9999, 600)))
-    results = [(metrics(vy, s >= t), float(t)) for t in candidates]
-    best, threshold = max(results, key=lambda pair: (pair[0]["f1"], pair[0]["precision"], pair[1]))
+    sessions = np.array([r["session_id"] for r in validation_rows])
+    candidates = np.unique(np.quantile(s, np.linspace(0.80, 0.999, 41)))
+    results = []
+    for threshold in candidates:
+        session_f1 = [metrics(vy[sessions == sid], s[sessions == sid] >= threshold)["macro_f1"]
+                      for sid in np.unique(sessions)]
+        objective = float(np.mean(session_f1) - 0.5 * np.std(session_f1)
+                          - 0.25 * (np.mean(session_f1) - np.min(session_f1)))
+        results.append((objective, float(threshold), session_f1))
+    objective, threshold, session_f1 = max(results, key=lambda item: (item[0], item[1]))
+    best = metrics(vy, s >= threshold)
     bundle["threshold"] = threshold
     OUT.mkdir(parents=True, exist_ok=True)
     joblib.dump(bundle, OUT / "model.joblib")
-    report = {"version": "dc_v1", "features": bundle["features"],
-              "threshold": threshold, "selection": "Maximum validation F1, then precision",
+    report = {"version": "dc_v2", "features": bundle["features"],
+              "threshold": threshold, "selection": "Session macro F1 with variability and worst-session penalties",
+              "validation_session_macro_f1": dict(zip(np.unique(sessions).tolist(), session_f1)),
+              "selection_objective": objective,
               "validation": best}
     (OUT / "validation.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(json.dumps(report, indent=2))

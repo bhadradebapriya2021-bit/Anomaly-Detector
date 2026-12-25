@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+import webbrowser
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -403,6 +404,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(200, {"usb": USB_STATE, "network": "Receiving" if active else "Disconnected"})
         if path == "/api/host":
             return self.respond(200, {**HOST_DEVICE, "history": list(HOST_HISTORY)})
+        if path == "/api/model-evaluation":
+            report = ROOT / "models" / "dc_v2" / "test.json"
+            if not report.exists():
+                return self.respond(200, {"available": False})
+            return self.respond(200, {"available": True, **json.loads(report.read_text(encoding="utf-8"))})
         if path == "/api/usb-devices":
             return self.respond(200, usb_inventory())
         if path in ("/api/readings", "/api/alerts"):
@@ -444,6 +450,7 @@ def main():
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--ml", action="store_true", help="Enable optional scikit-learn Isolation Forest")
     parser.add_argument("--usb", action="store_true", help="Enable USB serial acquisition (requires pyserial)")
+    parser.add_argument("--open", action="store_true", help="Open the dashboard in the default browser")
     args = parser.parse_args()
     if args.ml:
         try:
@@ -465,6 +472,8 @@ def main():
     if serial is not None:
         threading.Thread(target=usb_reader, daemon=True).start()
     print(f"Dashboard: http://localhost:{args.port}  |  listening on {args.host}", flush=True)
+    if args.open:
+        threading.Timer(0.5, webbrowser.open, args=(f"http://localhost:{args.port}",)).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

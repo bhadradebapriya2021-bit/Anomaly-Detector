@@ -81,6 +81,10 @@ button:hover,select:hover{background:#23354a;border-color:#5edcb755}button:focus
 <div class="chartbox"><canvas id="chart" aria-label="Interactive power chart"></canvas><div id="tip" class="tip"></div><div id="chartEmpty" class="chart-empty" hidden><svg class="empty-art" viewBox="0 0 84 54" fill="none" aria-hidden="true"><path d="M3 46H81M3 26H81M3 6H81" stroke="currentColor" opacity=".3"/><path d="m5 39 15-8 13 4 14-16 12 7L79 9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><strong>No readings yet</strong><small>Connect a meter to view power usage.</small></div></div>
 <div class="legend"><span><i class="swatch"></i>Active power</span><span><i class="swatch" style="background:#8aa8ff"></i>Rolling average</span><span class="tag">● Anomaly</span><span>Scroll to zoom · Drag to pan</span></div>
 </div>
+<div class="panel" id="evaluationPanel" style="margin-top:18px" hidden>
+<div class="toolbar"><h3>Model evaluation</h3><span class="badge type-tag" id="evalVersion"></span></div>
+<div class="cards" id="evalMetrics"></div><small id="evalNote"></small>
+</div>
 </section>
 <section id="anomalies" class="view" hidden>
 <div class="toolbar"><h2>Anomalies</h2><div class="controls"><select id="alertSource" aria-label="Filter anomalies by device"><option value="">All devices</option></select><button id="resetAlerts">Reset alerts</button></div></div>
@@ -349,6 +353,17 @@ canvas.onpointermove=e=>{
  tip.style.display='block';tip.style.left=Math.max(0,Math.min(rect.width-tip.offsetWidth,plot.x(i)+10))+'px';tip.style.top='8px';
 };
 let refreshing=false;
+async function loadEvaluation(){
+ try{
+  const response=await fetch('/api/model-evaluation');if(!response.ok)return;
+  const report=await response.json();if(!report.available)return;
+  const m=report.test;
+  el('evalVersion').textContent=report.version+' · DC test';
+  cards(el('evalMetrics'),[['Test accuracy',fmt(m.accuracy*100,2),'%'],['Macro F1',fmt(m.macro_f1*100,2),'%'],['Correct predictions',m.correct.toLocaleString(),'/ '+m.total.toLocaleString()]]);
+  el('evalNote').textContent='Offline synthetic test results. Macro F1 averages the normal and anomaly classes equally.';
+  el('evaluationPanel').hidden=false;
+ }catch{}
+}
 async function refresh(){
  if(refreshing)return;refreshing=true;
  try{
@@ -371,7 +386,7 @@ async function refresh(){
   render();
  }finally{refreshing=false}
 }
-window.addEventListener('resize',draw);refresh();setInterval(refresh,2000);
+window.addEventListener('resize',draw);refresh();loadEvaluation();setInterval(refresh,2000);
 setInterval(()=>{if(!el('devices').hidden)scanUsb()},30000);
 </script>
 </body>

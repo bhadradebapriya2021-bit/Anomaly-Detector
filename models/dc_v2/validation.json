@@ -1,0 +1,29 @@
+{
+  "version": "dc_v2",
+  "features": [
+    "voltage_v",
+    "current_a"
+  ],
+  "threshold": 0.6328806584955959,
+  "selection": "Session macro F1 with variability and worst-session penalties",
+  "validation_session_macro_f1": {
+    "session_04": 0.9399177966217416,
+    "session_05": 0.9296859740879793,
+    "session_06": 0.9335088901438664,
+    "session_07": 0.9335088901438664
+  },
+  "selection_objective": 0.9312006290167825,
+  "validation": {
+    "accuracy": 0.9765972222222222,
+    "macro_f1": 0.934157610545387,
+    "correct": 14063,
+    "total": 14400,
+    "precision": 0.8235681369321922,
+    "recall": 0.9477272727272728,
+    "f1": 0.8812962310672772,
+    "true_negative": 12812,
+    "false_positive": 268,
+    "false_negative": 69,
+    "true_positive": 1251
+  }
+}
