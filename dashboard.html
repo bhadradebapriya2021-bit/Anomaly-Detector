@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Intelligent Electricity Consumption Anomaly Detector</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0c1422;color:#e6edf7;font:15px system-ui,sans-serif}button,select{font:inherit;color:inherit}button,select{cursor:pointer;background:#18263a;border:1px solid #304158;border-radius:8px;padding:9px 13px}button:hover,select:hover{border-color:#60d9b4}aside{position:fixed;inset:0 auto 0 0;width:225px;background:#111c2d;border-right:1px solid #29384d;padding:26px 16px;display:flex;flex-direction:column;gap:10px}.brand{font-size:13px;letter-spacing:1.5px;color:#64dfbd;font-weight:700;margin:4px 10px 25px}.nav{width:100%;text-align:left;background:transparent;border:1px solid transparent;padding:12px 14px;color:#a7b7cc}.nav.active{color:#65e2bb;background:#18352f;border-color:#255447}.connection{margin-top:auto;border-top:1px solid #29384d;padding:16px 8px 0;font-size:13px;color:#a7b7cc;line-height:1.8}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#718198;margin-right:7px}.on{background:#57dca6}.off{background:#718198}main{margin-left:225px;padding:30px clamp(20px,3vw,48px);min-width:0}h1{font-size:clamp(22px,2.6vw,35px);letter-spacing:-1px;margin:0 0 26px;line-height:1.2}h2{font-size:24px;margin:0 0 18px}h3{font-size:17px;margin:0}.panel,.card{background:#141f31;border:1px solid #29384d;border-radius:14px;padding:20px}.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:16px 0}.label,small,.sub{color:#a3b2c8}.value{font-size:clamp(20px,2.4vw,32px);font-weight:650;margin-top:7px;font-variant-numeric:tabular-nums}.unit{font-size:14px;color:#a3b2c8}.toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.chartbox{position:relative;margin-top:14px}canvas{width:100%;height:340px;display:block;touch-action:none;cursor:crosshair}.tip{display:none;position:absolute;pointer-events:none;background:#223249;border:1px solid #41536d;border-radius:8px;padding:9px 12px;font-size:12px;white-space:nowrap;z-index:2}.legend{display:flex;align-items:center;gap:16px;flex-wrap:wrap;color:#a3b2c8;font-size:13px;margin-top:12px}.swatch{display:inline-block;width:12px;height:3px;vertical-align:middle;margin-right:6px;background:#59dbb3}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left;white-space:nowrap}th,td{padding:13px 10px;border-bottom:1px solid #29384d}th{color:#a3b2c8;font-size:12px;font-weight:600}td{font-variant-numeric:tabular-nums}.tag{color:#ffad86}.empty{color:#a3b2c8;padding:18px 0}.view[hidden]{display:none}.device{margin-bottom:12px}.device .cards{margin-bottom:0}.device .card{padding:12px;background:#19263a}.device .value{font-size:22px}@media(max-width:850px){aside{width:165px;padding:18px 10px}main{margin-left:165px;padding:20px}.cards{grid-template-columns:repeat(2,1fr)}}@media(max-width:600px){aside{position:static;width:auto;flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid #29384d}.brand{width:100%;margin:0}.nav{width:auto}.connection{width:100%;margin:0;padding:4px}main{margin:0}.panel{padding:12px}canvas{height:270px}}
+</style>
+<style>
+.nav{display:flex;align-items:center;gap:11px}.ico{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}.nav .ico{color:#879bb6}.nav.active .ico{color:#65e2bb}
+.connection{display:flex;flex-direction:column;gap:8px;border-top:1px solid #29384d;padding:16px 2px 0}.connection>div{border:1px solid #2d3b51;background:#192438;border-radius:30px;padding:5px 11px;font-size:12px;line-height:1.6}.connection .dot{box-shadow:0 0 0 3px #71819820}.connection .on{box-shadow:0 0 0 3px #57dca625}
+.device{padding:22px;margin-bottom:18px;background:linear-gradient(145deg,#182438,#131e30);border:1px solid #314159;box-shadow:0 12px 32px #050a1426}.device-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:20px}.device-title{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.device-title h3{font-size:21px;letter-spacing:-.5px}.badge{display:inline-flex;align-items:center;gap:7px;font-size:11px;font-weight:650;border-radius:30px;padding:5px 9px;line-height:1.3}.live{color:#65e2b3;background:#123b30;border:1px solid #235941}.live-dot{width:7px;height:7px;background:#56df9e;border-radius:50%;animation:pulse 2s infinite}.type-tag{background:#25334b;color:#b6c8e8;border:1px solid #354761}.inactive{color:#a5b1c6;background:#273348}.config-btn{display:inline-flex;align-items:center;gap:7px;background:#20354a;border:1px solid #36516a;color:#dceafa}.config-btn .ico{width:15px;height:15px}
+@keyframes pulse{0%,100%{box-shadow:0 0 0 0 #52dd9c55}50%{box-shadow:0 0 0 5px #52dd9c00}}
+.device-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.metric-card{position:relative;border:1px solid transparent;border-radius:13px;padding:16px;background:linear-gradient(145deg,#1b2a40,#162236) padding-box,linear-gradient(135deg,#415570,#26354b 55%,#34475e) border-box;transition:transform .18s,box-shadow .18s;min-width:0}.metric-card:hover{transform:translateY(-3px);box-shadow:0 10px 22px #050b1855}.metric-top{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#adbbd0;font-size:13px}.metric-icon{display:grid;place-items:center;width:32px;height:32px;border-radius:9px;background:#283c55;color:#a6c9ff}.metric-icon .ico{width:18px;height:18px}.metric-card .value{font-size:clamp(22px,2.3vw,33px);letter-spacing:-1px;margin:8px 0 4px}.metric-card .unit{letter-spacing:0}.spark{width:100%;height:40px;display:block;margin:7px 0}.metric-foot{font-size:11px;display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap;color:#9bacc4}.good{color:#64dca7}.caution{color:#ffc17e}.range-track{height:4px;background:#304057;border-radius:4px;position:relative;margin:10px 0 7px}.range-band{position:absolute;left:15%;right:15%;height:100%;background:#37a77c66;border-radius:4px}.range-marker{position:absolute;top:-3px;width:9px;height:9px;border-radius:50%;background:currentColor;transform:translateX(-50%);box-shadow:0 0 0 2px #172337}
+dialog{background:#172438;color:#e6edf7;border:1px solid #3a4d66;border-radius:16px;padding:24px;width:min(440px,calc(100% - 30px));box-shadow:0 20px 70px #0008}dialog::backdrop{background:#050b15aa}dialog label{display:block;color:#b6c5da;margin:12px 0 5px}dialog input,dialog select{width:100%;background:#101b2c;border:1px solid #354761;border-radius:8px;color:#e6edf7;padding:9px;font:inherit}dialog .controls{margin-top:20px;justify-content:flex-end}
+@media(max-width:900px){.device-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:600px){.device-grid{grid-template-columns:1fr}}@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<style>
+:root{color-scheme:dark;--bg:#090f19;--surface:#121c2a;--line:#263446;--text:#e7edf6;--muted:#93a5bd;--accent:#59dfb2;--amber:#f4b76a}
+body{background:radial-gradient(ellipse at 80% -20%,#1a3040 0,transparent 43%),var(--bg);color:var(--text);font-family:Inter,"Segoe UI",system-ui,sans-serif}
+aside{width:232px;background:linear-gradient(180deg,#141f2eeb,#101927f5);border-right:1px solid #ffffff12;box-shadow:8px 0 32px #0002;backdrop-filter:blur(20px)}
+main{margin-left:232px;max-width:1600px;padding:38px clamp(24px,3.5vw,56px)}
+.brand{color:#a6b9ce;font-size:11px;letter-spacing:2px}.nav{position:relative;border-radius:9px;transition:background .18s,border-color .18s,color .18s}
+.nav.active{background:linear-gradient(90deg,#1b4438,#18332f);border-color:#3c80624d;box-shadow:0 0 22px #36d69a13;color:#79e8bd}
+.nav.active:before{content:"";position:absolute;left:-1px;top:9px;bottom:9px;width:3px;border-radius:4px;background:var(--accent);box-shadow:0 0 12px #59dfb280}
+.connection>div{border-radius:99px;background:#192638;border-color:#ffffff15;overflow-wrap:anywhere}.connection .off{background:#e6ac60;box-shadow:0 0 0 3px #e6ac6020}
+h1{font-size:clamp(22px,2.25vw,34px);font-weight:650;letter-spacing:-1.2px;color:#f0f5fc;margin-bottom:34px}
+h2{font-weight:650;letter-spacing:-.7px}h3{font-weight:630;letter-spacing:-.3px}
+.value,td,.unit,.badge,canvas,.metric-foot{font-variant-numeric:tabular-nums lining-nums}
+.panel,.card,.device,.metric-card{border-color:#ffffff16;box-shadow:0 8px 26px #0002}
+.panel{background:linear-gradient(145deg,#182434ed,#121d2bea);border:1px solid #ffffff16;border-radius:15px}
+.card{background:linear-gradient(135deg,#1b2a3c,#131e2d);border:1px solid #ffffff18;border-radius:13px;transition:transform .18s,box-shadow .18s}
+.card:hover,.metric-card:hover{transform:translateY(-2px);box-shadow:0 12px 28px #0004}
+button,select{background:#192638;border:1px solid #ffffff1b;transition:background .18s,border-color .18s,box-shadow .18s}
+button:hover,select:hover{background:#23354a;border-color:#5edcb755}button:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.kpi-label{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--muted);font-size:12px}.kpi-label .ico{color:#8cacc9;width:17px;height:17px}.kpi-note{font-size:11px;color:var(--muted);margin-top:5px}
+.chart-controls{gap:0!important;border:1px solid #ffffff18;border-radius:10px;overflow:hidden;background:#101a28}.chart-controls>*{border:0;border-radius:0;background:transparent}.chart-controls>*+*{border-left:1px solid #ffffff15}.chart-controls button:hover,.chart-controls select:hover{background:#223448}
+.chartbox{border:1px solid #ffffff0d;border-radius:12px;background:linear-gradient(180deg,#0e1927,#111c2a);overflow:hidden}
+.chart-empty{position:absolute;inset:0;display:grid;place-content:center;text-align:center;gap:8px;pointer-events:none;color:var(--muted);background:#101a27a8}.chart-empty[hidden]{display:none}
+.empty-art{width:84px;height:54px;margin:auto;color:#54768a}.chart-empty strong{color:#d2dfef;font-size:15px}.chart-empty small{font-size:12px}
+.legend{font-size:12px}.legend span:last-child{margin-left:auto}.legend .tag{color:#ff777e}
+.info-banner{display:flex;align-items:flex-start;gap:12px;padding:14px 16px;border:1px solid #42739855;border-radius:12px;background:linear-gradient(110deg,#173047,#172536);color:#b6cce1;font-size:13px;line-height:1.55;margin-bottom:18px}
+.info-icon{width:22px;height:22px;border:1px solid #71b7ed;border-radius:50%;display:grid;place-items:center;color:#8dc6f5;font-weight:700;flex:none}.info-banner button{margin-left:auto;padding:2px 8px;background:transparent;color:#a8bed3}.info-banner[hidden]{display:none}
+.table-panel{padding:0;overflow:auto}.table-panel th{background:#ffffff05;letter-spacing:.5px;text-transform:uppercase;font-size:11px}.table-panel td,.table-panel th{padding:16px 18px}.table-panel tbody tr:hover{background:#ffffff06}
+.severity{display:inline-block;border-radius:20px;padding:5px 10px;font-size:12px;background:#f4b76a19;border:1px solid #f4b76a42;color:#ffc584}.severity.high{background:#ff69751a;border-color:#ff69754a;color:#ff9299}
+.table-empty{text-align:center!important;padding:38px 16px!important;color:var(--muted)}.check-icon{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;color:var(--accent);background:#59dfb21a;margin-right:8px}
+.device-head{padding-bottom:15px;border-bottom:1px solid #ffffff12}.device-grid{gap:14px}.metric-card{box-shadow:none}.device .device-title h3{font-size:19px}
+.inventory-head{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #ffffff12;padding-bottom:13px}.spin{display:none;width:15px;height:15px;border:2px solid #ffffff3b;border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}.config-btn:disabled .spin{display:inline-block}.config-btn:disabled .ico{display:none}@keyframes spin{to{transform:rotate(360deg)}}
+#usbInventory details{padding:12px 8px!important;border-radius:8px}#usbInventory details:hover{background:#ffffff08}
+@media(max-width:850px){aside{width:165px}main{margin-left:165px;padding:22px}}@media(max-width:600px){aside{width:auto}main{margin:0;padding:16px}.legend span:last-child{margin-left:0}.chart-controls{flex-wrap:wrap}}
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+<symbol id="i-usage" viewBox="0 0 24 24"><path d="M3 18V6m0 12h18M6 14l4-5 4 3 6-8"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3Zm0 6v4m0 3h.01"/></symbol>
+<symbol id="i-device" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 1v4m6-4v4M9 19v4m6-4v4M1 9h4m-4 6h4m14-6h4m-4 6h4"/><rect x="9" y="9" width="6" height="6" rx="1"/></symbol>
+<symbol id="i-bolt" viewBox="0 0 24 24"><path d="m13 2-9 12h7l-1 8 10-13h-7l1-7Z"/></symbol>
+<symbol id="i-current" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
+<symbol id="i-energy" viewBox="0 0 24 24"><rect x="3" y="6" width="16" height="12" rx="2"/><path d="M21 10v4M7 10v4m4-4v4m4-4v4"/></symbol>
+<symbol id="i-wave" viewBox="0 0 24 24"><path d="M2 12c3-9 7-9 10 0s7 9 10 0"/></symbol>
+<symbol id="i-factor" viewBox="0 0 24 24"><path d="M4 18a9 9 0 1 1 16 0M12 14l5-6"/><circle cx="12" cy="14" r="2"/></symbol>
+<symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="#20354a"/><circle cx="15" cy="17" r="3" fill="#20354a"/></symbol>
+</svg>
+<script>function icon(name){return '<svg class="ico" aria-hidden="true"><use href="#i-'+name+'"></use></svg>'}</script>
+<aside>
+<div class="brand">ENERGY MONITOR</div>
+<button class="nav active" data-view="usage"><svg class="ico"><use href="#i-usage"/></svg>Usage</button>
+<button class="nav" data-view="anomalies"><svg class="ico"><use href="#i-alert"/></svg>Anomalies</button>
+<button class="nav" data-view="devices"><svg class="ico"><use href="#i-device"/></svg>Devices</button>
+<div class="connection"><div><span class="dot off" id="usbDot"></span><span id="usb">USB · Disconnected</span></div><div><span class="dot off" id="netDot"></span><span id="network">Network · Disconnected</span></div></div>
+</aside>
+<main>
+<h1>Intelligent Electricity Consumption Anomaly Detector</h1>
+<section id="usage" class="view">
+<div class="toolbar"><h2>Usage</h2><select id="source" aria-label="Device"><option value="">Latest device</option></select></div>
+<div class="cards" id="metrics"></div>
+<div class="panel">
+<div class="toolbar"><h3 id="chartTitle">Power usage</h3><div class="controls chart-controls"><select id="range" aria-label="Time range"><option value="60">Last 60 readings</option><option value="300">Last 300 readings</option><option value="30">Last 30 readings</option></select><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button><button id="reset">Reset</button></div></div>
+<div class="chartbox"><canvas id="chart" aria-label="Interactive power chart"></canvas><div id="tip" class="tip"></div><div id="chartEmpty" class="chart-empty" hidden><svg class="empty-art" viewBox="0 0 84 54" fill="none" aria-hidden="true"><path d="M3 46H81M3 26H81M3 6H81" stroke="currentColor" opacity=".3"/><path d="m5 39 15-8 13 4 14-16 12 7L79 9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><strong>No readings yet</strong><small>Connect a meter to view power usage.</small></div></div>
+<div class="legend"><span><i class="swatch"></i>Active power</span><span><i class="swatch" style="background:#8aa8ff"></i>Rolling average</span><span class="tag">● Anomaly</span><span>Scroll to zoom · Drag to pan</span></div>
+</div>
+</section>
+<section id="anomalies" class="view" hidden>
+<div class="toolbar"><h2>Anomalies</h2><div class="controls"><select id="alertSource" aria-label="Filter anomalies by device"><option value="">All devices</option></select><button id="resetAlerts">Reset alerts</button></div></div>
+<div class="info-banner" id="anomalyInfo"><span class="info-icon">i</span><span>An anomaly is an unusual reading, such as a spike or drop in power. Detection starts when a meter sends readings. Some comparisons require a baseline.</span><button id="dismissInfo" aria-label="Dismiss information">×</button></div>
+<div class="panel table-panel scroll"><table><thead><tr><th>Time</th><th>Device</th><th>Power (W)</th><th>Voltage (V)</th><th>Current (A)</th><th>Reason</th></tr></thead><tbody id="alerts"></tbody></table></div>
+</section>
+<section id="devices" class="view" hidden><div class="toolbar" style="margin-bottom:16px"><h2 style="margin:0">Devices</h2><button class="config-btn" id="autoDetect"><svg class="ico"><use href="#i-device"/></svg><i class="spin"></i>Auto-detect</button></div><div id="deviceList"></div><div class="panel"><div class="inventory-head"><h3>USB devices</h3></div><div id="usbInventory" class="sub" style="margin-top:12px">Scanning…</div></div></section>
+</main>
+<dialog id="deviceDialog">
+<form id="deviceForm">
+<h2>Device configuration</h2>
+<label for="configId">Source ID</label><input id="configId" required maxlength="64" placeholder="esp32-meter-01">
+<label for="configName">Display name</label><input id="configName" required maxlength="64" placeholder="Main meter">
+<label for="configType">Device type</label><select id="configType"><option>ESP32</option><option>Meter</option><option>Simulator</option></select>
+<label for="vMin">Reference voltage minimum (V)</label><input id="vMin" type="number" min="1" max="299" value="220" required>
+<label for="vMax">Reference voltage maximum (V)</label><input id="vMax" type="number" min="2" max="300" value="240" required>
+<div class="controls"><button type="button" id="cancelConfig">Cancel</button><button type="submit" class="config-btn">Save</button></div>
+</form></dialog>
+<script>
+const el=id=>document.getElementById(id);
+el('dismissInfo').onclick=()=>{el('anomalyInfo').hidden=true;try{sessionStorage.setItem('hideAnomalyInfo','1')}catch{}};
+try{if(sessionStorage.getItem('hideAnomalyInfo')==='1')el('anomalyInfo').hidden=true}catch{}
+let rows=[],alerts=[],host={},windowSize=60,offset=0,plot=null,drag=null;
+const HOST_ID='This computer';
+const fmt=(v,n=1)=>v==null?'—':Number(v).toFixed(n);
+const when=t=>new Date(t).toLocaleString();
+const clock=t=>new Date(t).toLocaleTimeString();
+let configs={};
+try{configs=JSON.parse(localStorage.getItem('energyDeviceConfig')||'{}')}catch{}
+const metricSpecs=[
+ ['Voltage','voltage','V','current',1],['Current','current','A','current',2],
+ ['Power','power','W','bolt',1],['Energy','energy','kWh','energy',3],
+ ['Frequency','frequency','Hz','wave',1],['Power factor','power_factor','','factor',2]
+];
+function openConfig(id=''){
+ const cfg=configs[id]||{};
+ el('configId').value=id;el('configName').value=cfg.name||id;
+ el('configType').value=cfg.type||(id==='simulator'?'Simulator':id.toLowerCase().includes('esp32')?'ESP32':'Meter');
+ el('vMin').value=cfg.min??220;el('vMax').value=cfg.max??240;
+ el('deviceDialog').showModal();
+}
+el('resetAlerts').onclick=async()=>{
+ if(!confirm('Clear the anomaly list? Recorded measurements will be kept.'))return;
+ try{const res=await fetch('/api/alerts/reset',{method:'POST'});if(!res.ok)throw Error();await refresh()}
+ catch{alert('Could not reset alerts.')}
+};
+let scanBusy=false;
+async function scanUsb(){
+ if(scanBusy)return;
+ scanBusy=true;el('autoDetect').disabled=true;
+ const box=el('usbInventory');box.textContent='Scanning…';
+ try{
+  const response=await fetch('/api/usb-devices');if(!response.ok)throw Error();
+  const data=await response.json();box.replaceChildren();
+  if(data.error||!data.devices.length){box.textContent=data.error||'No USB devices detected.';return}
+  data.devices.forEach(d=>{
+   const item=document.createElement('details');item.style.cssText='padding:10px 0;border-bottom:1px solid #29384d';
+   const summary=document.createElement('summary');summary.style.cursor='pointer';summary.textContent=d.name+' · '+d.status;
+   const info=document.createElement('div');info.style.cssText='overflow-wrap:anywhere;padding:8px 0';info.textContent=d.category+' · '+d.id;
+   item.append(summary,info);box.append(item);
+  });
+ }catch{box.textContent='USB discovery unavailable.'}
+ finally{scanBusy=false;el('autoDetect').disabled=false}
+}
+el('autoDetect').onclick=()=>{scanUsb();refresh()};
+el('cancelConfig').onclick=()=>el('deviceDialog').close();
+el('deviceForm').onsubmit=e=>{
+ e.preventDefault();
+ const min=Number(el('vMin').value),max=Number(el('vMax').value);
+ if(min>=max){el('vMax').setCustomValidity('Maximum must exceed minimum');el('vMax').reportValidity();return}
+ const id=el('configId').value.trim();
+ if(!id)return;
+ configs[id]={name:el('configName').value.trim()||id,type:el('configType').value,min,max};
+ localStorage.setItem('energyDeviceConfig',JSON.stringify(configs));
+ el('deviceDialog').close();render();
+};
+el('vMax').oninput=()=>el('vMax').setCustomValidity('');
+el('vMin').oninput=()=>el('vMax').setCustomValidity('');
+function sparkline(values,warning){
+ if(values.length<2)return '<svg class="spark" viewBox="0 0 200 40" preserveAspectRatio="none"></svg>';
+ const lo=Math.min(...values),hi=Math.max(...values),span=hi-lo||1;
+ const pts=values.map((v,i)=>[2+196*i/(values.length-1),hi===lo?20:36-32*(v-lo)/span]);
+ const d=pts.map((p,i)=>(i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' ');
+ const color=warning?'#ffc17e':'#57dca6';
+ return '<svg class="spark" viewBox="0 0 200 40" preserveAspectRatio="none" aria-hidden="true"><path d="'+d+' L198 40 L2 40 Z" fill="'+color+'" opacity=".09"/><path d="'+d+'" fill="none" stroke="'+color+'" stroke-width="1.8" vector-effect="non-scaling-stroke"/></svg>';
+}
+function renderDevices(){
+ const list=el('deviceList');list.replaceChildren();
+ const names=[...new Set(rows.map(r=>r.source))].filter(n=>n!=='simulator'&&n!==HOST_ID);
+ if(host.available) renderHostDevice(list);
+ if(!names.length&&!host.available){const p=document.createElement('div');p.className='panel empty';p.textContent='No devices have submitted readings.';list.append(p);return}
+ names.forEach(id=>{
+  const readings=rows.filter(r=>r.source===id),last=readings.at(-1),cfg=configs[id]||{};
+  const live=last&&Date.now()-Date.parse(last.timestamp)<30000;
+  const type=cfg.type||(id==='simulator'?'Simulator':id.toLowerCase().includes('esp32')?'ESP32':'Meter');
+  const panel=document.createElement('div');panel.className='panel device';
+  const head=document.createElement('div');head.className='device-head';
+  const title=document.createElement('div');title.className='device-title';
+  const name=document.createElement('h3');name.textContent=cfg.name||id;title.append(name);
+  const state=document.createElement('span');state.className='badge '+(live?'live':'inactive');
+  if(live){const dot=document.createElement('i');dot.className='live-dot';state.append(dot)}
+  state.append(document.createTextNode(live?'Live':last?'Offline':'Awaiting data'));title.append(state);
+  const tag=document.createElement('span');tag.className='badge type-tag';tag.textContent=last?.profile==='dc'?'DC · '+type:type;title.append(tag);
+  head.append(title);panel.append(head);
+  const grid=document.createElement('div');grid.className='device-grid';
+  metricSpecs.forEach(([label,key,unit,symbol,precision])=>{
+   const card=document.createElement('div');card.className='metric-card';
+   const top=document.createElement('div');top.className='metric-top';
+   const text=document.createElement('span');text.textContent=label;
+   const ico=document.createElement('span');ico.className='metric-icon';ico.innerHTML=icon(symbol);top.append(text,ico);
+   const dc=last?.profile==='dc';
+   const reading=dc&&key==='energy'&&last.energy!=null?last.energy*1000:last?.[key];
+   const val=document.createElement('div');val.className='value';val.textContent=fmt(reading,dc&&key==='voltage'?2:precision)+' ';
+   const u=document.createElement('span');u.className='unit';u.textContent=dc&&key==='energy'?'Wh':unit;val.append(u);card.append(top,val);
+   const foot=document.createElement('div');foot.className='metric-foot';
+   if(key==='voltage'&&last&&last.profile!=='dc'){
+    const min=cfg.min??220,max=cfg.max??240,v=last.voltage,within=v>=min&&v<=max;
+    const track=document.createElement('div');track.className='range-track';
+    const band=document.createElement('span');band.className='range-band';
+    const mark=document.createElement('span');mark.className='range-marker '+(within?'good':'caution');
+    mark.style.left=Math.max(2,Math.min(98,15+70*(v-min)/(max-min)))+'%';track.append(band,mark);card.append(track);
+    const status=document.createElement('span');status.className=within?'good':'caution';status.textContent=within?'In range':'Outside range';
+    const range=document.createElement('span');range.textContent=min+'–'+max+' V';foot.append(status,range);
+   }else{
+    const series=readings.slice(-30).map(r=>r[key]).filter(v=>typeof v==='number'&&Number.isFinite(v));
+    const graph=document.createElement('div');graph.innerHTML=sparkline(series,!!last?.anomaly);card.append(graph);
+    const status=document.createElement('span');status.className=!live?'':last?.anomaly?'caution':'good';
+    status.textContent=!last||reading==null?'No reading':!live?'Offline':last.anomaly?'Reading flagged':'Receiving';
+    const count=document.createElement('span');count.textContent=series.length+' readings';foot.append(status,count);
+   }
+   card.append(foot);grid.append(card);
+  });
+  panel.append(grid);list.append(panel);
+ });
+}
+function batteryPower(h){
+ if(typeof h.discharge_mw==='number'&&h.discharge_mw>0)return h.discharge_mw/1000;
+ if(typeof h.charge_mw==='number'&&h.charge_mw>0)return h.charge_mw/1000;
+ if(h.discharge_mw===0||h.charge_mw===0)return 0;
+ return null;
+}
+function renderHostDevice(list){
+ const panel=document.createElement('div');panel.className='panel device';
+ const head=document.createElement('div');head.className='device-head';
+ head.innerHTML='<div class="device-title"><h3>This computer</h3><span class="badge live"><i class="live-dot"></i>Live</span><span class="badge type-tag">Windows</span></div>';
+ const grid=document.createElement('div');grid.className='device-grid';
+ const specs=[
+  ['Battery level',host.battery_percent,'%', 'energy',1],
+  ['Battery voltage',host.battery_voltage_mv==null?null:host.battery_voltage_mv/1000,'V','current',2],
+  ['Battery power',batteryPower(host),'W','bolt',1],
+  ['CPU load',host.cpu_percent,'%', 'device',1],
+  ['Power source',host.power_online==null?null:host.power_online?'AC connected':'Battery','', 'factor',0],
+  ['Charging',host.charging==null?null:host.charging?'Yes':'No','', 'wave',0]
+ ];
+ specs.forEach(([label,value,unit,symbol,n])=>{
+  const card=document.createElement('div');card.className='metric-card';
+  const top=document.createElement('div');top.className='metric-top';
+  const name=document.createElement('span');name.textContent=label;
+  const ico=document.createElement('span');ico.className='metric-icon';ico.innerHTML=icon(symbol);top.append(name,ico);
+  const val=document.createElement('div');val.className='value';val.textContent=(typeof value==='number'?fmt(value,n):value??'—')+' ';
+  const u=document.createElement('span');u.className='unit';u.textContent=unit;val.append(u);card.append(top,val);
+  const key=label==='Battery level'?'battery_percent':label==='CPU load'?'cpu_percent':null;
+  if(key){const track=document.createElement('div');track.className='range-track';const band=document.createElement('span');band.className='range-band';band.style.left='0';band.style.right='0';track.append(band);const mark=document.createElement('span');mark.className='range-marker good';mark.style.left=Math.max(2,Math.min(98,value||0))+'%';track.append(mark);card.append(track)}
+  else if(label==='Battery power'||label==='Battery voltage'){
+   const vals=(host.history||[]).map(h=>label==='Battery power'?batteryPower(h):h.battery_voltage_mv==null?null:h.battery_voltage_mv/1000).filter(v=>v!==null);
+   const graph=document.createElement('div');graph.innerHTML=sparkline(vals,false);card.append(graph);
+  }
+  grid.append(card);
+ });
+ panel.append(head,grid);list.append(panel);
+}
+function cards(container,items){
+ container.replaceChildren();
+ for(const [label,value,unit] of items){
+  const card=document.createElement('div');card.className='card';
+  const l=document.createElement('div');l.className='kpi-label';l.textContent=label;
+  const symbols={'Current load':'bolt','Peak power':'usage','Session energy':'energy','System status':'factor','Battery power':'bolt','Peak battery power':'usage','Battery level':'energy'};
+  const glyph=document.createElement('span');glyph.innerHTML=icon(symbols[label]||'device');l.append(glyph);
+  const v=document.createElement('div');v.className='value';v.textContent=value+' ';
+  const u=document.createElement('span');u.className='unit';u.textContent=unit;
+  v.append(u);card.append(l,v);container.append(card);
+ }
+}
+function options(node,names,first){
+ const old=node.value;
+ node.replaceChildren(new Option(first,''),...names.map(n=>new Option(n,n)));
+ node.value=names.includes(old)?old:'';
+}
+function selected(){return el('source').value||rows.at(-1)?.source||(host.available?HOST_ID:null)}
+function deviceRows(){
+ if(selected()===HOST_ID)return (host.history||[]).filter(h=>batteryPower(h)!==null).map(h=>({timestamp:h.timestamp,power:batteryPower(h),source:HOST_ID,anomaly:false}));
+ return rows.filter(r=>r.source===selected())
+}
+function draw(){
+ if(el('usage').hidden)return;
+ const c=el('chart'),w=c.clientWidth,h=c.clientHeight;if(!w||!h)return;
+ const dpr=window.devicePixelRatio||1;c.width=w*dpr;c.height=h*dpr;
+ const ctx=c.getContext('2d');ctx.scale(dpr,dpr);ctx.font='12px system-ui';
+ const all=deviceRows();offset=Math.min(offset,Math.max(0,all.length-windowSize));
+ const end=all.length-offset,start=Math.max(0,end-windowSize),data=all.slice(start,end);
+ plot=null;el('tip').style.display='none';
+ const l=62,r=w-16,t=18,b=h-32;
+ const avg=all.map((_,i)=>{const part=all.slice(Math.max(0,i-11),i+1);return part.reduce((s,p)=>s+p.power,0)/part.length});
+ const max=Math.max(0.1,...data.map(p=>p.power))*1.12;
+ const x=i=>l+(r-l)*i/Math.max(1,data.length-1),y=v=>b-(b-t)*v/max;
+ ctx.strokeStyle='#29384d';ctx.fillStyle='#a3b2c8';
+ for(let i=0;i<=4;i++){let yy=y(max*i/4);ctx.beginPath();ctx.moveTo(l,yy);ctx.lineTo(r,yy);ctx.stroke();ctx.fillText(Number((max*i/4).toPrecision(3))+' W',0,yy+4)}
+ el('chartEmpty').hidden=!!data.length;
+ if(!data.length)return;
+ function path(vals){
+  ctx.beginPath();ctx.moveTo(x(0),y(vals[0]));
+  for(let i=1;i<vals.length-1;i++)ctx.quadraticCurveTo(x(i),y(vals[i]),(x(i)+x(i+1))/2,(y(vals[i])+y(vals[i+1]))/2);
+  ctx.lineTo(x(vals.length-1),y(vals.at(-1)));
+ }
+ const power=data.map(p=>p.power);
+ path(power);ctx.lineTo(x(power.length-1),b);ctx.lineTo(l,b);ctx.closePath();
+ const fill=ctx.createLinearGradient(0,t,0,b);fill.addColorStop(0,'#50dba94d');fill.addColorStop(1,'#50dba903');ctx.fillStyle=fill;ctx.fill();
+ path(avg.slice(start,end));ctx.strokeStyle='#91aaff';ctx.lineWidth=1.7;ctx.setLineDash([6,5]);ctx.stroke();ctx.setLineDash([]);
+ path(power);ctx.strokeStyle='#59dbb3';ctx.lineWidth=2.3;ctx.stroke();
+ data.forEach((p,i)=>{if(p.anomaly&&!p.dismissed){ctx.save();ctx.shadowColor='#ff5968';ctx.shadowBlur=14;ctx.fillStyle='#ff7780';ctx.beginPath();ctx.arc(x(i),y(p.power),4,0,Math.PI*2);ctx.fill();ctx.restore()}});
+ ctx.fillStyle='#a3b2c8';ctx.fillText(clock(data[0].timestamp),l,b+22);
+ if(data.length>1){ctx.textAlign='right';ctx.fillText(clock(data.at(-1).timestamp),r,b+22);ctx.textAlign='left'}
+ plot={data,l,r,x,y,w,avg:avg.slice(start,end)};
+}
+function render(){
+ const names=[...new Set([...(host.available?[HOST_ID]:[]),...rows.map(r=>r.source)])];
+ options(el('source'),names,'Latest device');
+ options(el('alertSource'),[...new Set([...names,...alerts.map(r=>r.source)])],'All devices');
+ const last=deviceRows().at(-1);
+ const isHost=selected()===HOST_ID;
+ el('chartTitle').textContent=isHost?'Battery power':'Power usage';
+ const values=deviceRows(),peak=values.length?Math.max(...values.map(v=>v.power)):null;
+ const fresh=last&&Date.now()-Date.parse(last.timestamp)<30000;
+ const energy=last?.energy==null?null:last.energy*(last.profile==='dc'?1000:1);
+ cards(el('metrics'),isHost?[['Battery power',fmt(batteryPower(host)),'W'],['Peak battery power',fmt(peak),'W'],['Battery level',fmt(host.battery_percent,0),'%'],['System status',host.available?'Live':'Unavailable','']]:[['Current load',fmt(last?.power,2),'W'],['Peak power',fmt(peak,2),'W'],['Session energy',fmt(energy,3),last?.profile==='dc'?'Wh':'kWh'],['System status',!last?'Waiting':fresh?(last.anomaly?'Flagged':'Live'):'Offline','']]);
+ const body=el('alerts');body.replaceChildren();
+ const filtered=alerts.filter(a=>!el('alertSource').value||a.source===el('alertSource').value).reverse();
+ if(!filtered.length){const tr=body.insertRow();const td=tr.insertCell();td.colSpan=6;td.className='table-empty';td.innerHTML='<span class="check-icon">✓</span>'+(rows.length?'No anomalies detected':'No anomalies recorded · Waiting for readings')}
+ filtered.forEach(a=>{const tr=body.insertRow();[when(a.timestamp),a.source,fmt(a.power,2),fmt(a.voltage,2),fmt(a.current,3)].forEach(v=>tr.insertCell().textContent=v);const badge=document.createElement('span');badge.className='severity'+(/voltage|overcurrent|overload/i.test(a.reason)?' high':'');badge.textContent=a.reason;tr.insertCell().append(badge)});
+ renderDevices();
+ draw();
+}
+document.querySelectorAll('.nav').forEach(btn=>btn.onclick=()=>{
+ document.querySelectorAll('.nav').forEach(b=>b.classList.toggle('active',b===btn));
+ document.querySelectorAll('.view').forEach(v=>v.hidden=v.id!==btn.dataset.view);
+ if(btn.dataset.view==='usage')draw();
+ if(btn.dataset.view==='devices')scanUsb();
+});
+el('source').onchange=()=>{offset=0;render()};
+el('alertSource').onchange=render;
+el('range').onchange=()=>{windowSize=Number(el('range').value);offset=0;draw()};
+function zoom(f){windowSize=Math.max(10,Math.min(300,Math.round(windowSize*f)));draw()}
+el('zoomIn').onclick=()=>zoom(.7);el('zoomOut').onclick=()=>zoom(1.4);
+el('reset').onclick=()=>{windowSize=Number(el('range').value);offset=0;draw()};
+const canvas=el('chart'),tip=el('tip');
+canvas.addEventListener('wheel',e=>{e.preventDefault();zoom(e.deltaY>0?1.25:.8)},{passive:false});
+canvas.onpointerdown=e=>{drag={x:e.offsetX,offset};canvas.setPointerCapture(e.pointerId);tip.style.display='none'};
+canvas.onpointerup=canvas.onpointercancel=()=>{drag=null};
+canvas.onpointerleave=()=>{tip.style.display='none'};
+canvas.onpointermove=e=>{
+ if(!plot)return;
+ if(drag){offset=Math.max(0,drag.offset+Math.round((e.offsetX-drag.x)*windowSize/(plot.r-plot.l)));draw();return}
+ const rect=canvas.getBoundingClientRect(),px=e.clientX-rect.left;
+ const i=Math.max(0,Math.min(plot.data.length-1,Math.round((px-plot.l)/(plot.r-plot.l)*(plot.data.length-1))));
+ const p=plot.data[i];tip.textContent=when(p.timestamp)+' · '+fmt(p.power)+' W'+(p.anomaly?' · Anomaly':'');
+ tip.style.display='block';tip.style.left=Math.max(0,Math.min(rect.width-tip.offsetWidth,plot.x(i)+10))+'px';tip.style.top='8px';
+};
+let refreshing=false;
+async function refresh(){
+ if(refreshing)return;refreshing=true;
+ try{
+  const results=await Promise.allSettled(['/api/readings','/api/alerts','/api/connections','/api/host'].map(async p=>{
+   const r=await fetch(p,{cache:'no-store',signal:AbortSignal.timeout(8000)});if(!r.ok)throw Error(p);return r.json();
+  }));
+  if(results[0].status==='fulfilled')rows=results[0].value.filter(v=>v.source!=='simulator');
+  if(results[1].status==='fulfilled')alerts=results[1].value.filter(v=>v.source!=='simulator');
+  host=results[3].status==='fulfilled'?results[3].value:{available:false};
+  if(results[2].status==='fulfilled'){
+   const c=results[2].value,connected=c.usb.status==='Connected';
+   el('usbDot').className='dot '+(connected?'on':'off');
+   el('usb').textContent='USB · '+(connected?c.usb.port:c.usb.status);
+   el('netDot').className='dot '+(c.network==='Receiving'?'on':'off');
+   el('network').textContent='Network · '+c.network;
+  }else{
+   el('usbDot').className='dot off';el('netDot').className='dot off';
+   el('usb').textContent='USB · Status unavailable';el('network').textContent='Network · Status unavailable';
+  }
+  render();
+ }finally{refreshing=false}
+}
+window.addEventListener('resize',draw);refresh();setInterval(refresh,2000);
+setInterval(()=>{if(!el('devices').hidden)scanUsb()},30000);
+</script>
+</body>
+</html>

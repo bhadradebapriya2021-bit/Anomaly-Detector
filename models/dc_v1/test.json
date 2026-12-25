@@ -1,0 +1,35 @@
+{
+  "version": "dc_v1",
+  "test": {
+    "precision": 0.8113087674714105,
+    "recall": 0.9674242424242424,
+    "f1": 0.8825155494125777,
+    "true_negative": 12783,
+    "false_positive": 297,
+    "false_negative": 43,
+    "true_positive": 1277
+  },
+  "by_anomaly_type": {
+    "current_drift": {
+      "count": 600,
+      "detected": 557,
+      "recall": 0.9283333333333333
+    },
+    "extra_load": {
+      "count": 240,
+      "detected": 240,
+      "recall": 1.0
+    },
+    "unexpected_shutdown": {
+      "count": 200,
+      "detected": 200,
+      "recall": 1.0
+    },
+    "voltage_drop": {
+      "count": 280,
+      "detected": 280,
+      "recall": 1.0
+    }
+  },
+  "note": "Synthetic repeated patterns; not evidence of real-world fault accuracy."
+}

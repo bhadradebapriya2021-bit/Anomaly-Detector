@@ -1,0 +1,18 @@
+{
+  "version": "dc_v1",
+  "features": [
+    "voltage_v",
+    "current_a"
+  ],
+  "threshold": 0.6321907021718869,
+  "selection": "Maximum validation F1, then precision",
+  "validation": {
+    "precision": 0.8219895287958116,
+    "recall": 0.9515151515151515,
+    "f1": 0.8820224719101124,
+    "true_negative": 12808,
+    "false_positive": 272,
+    "false_negative": 64,
+    "true_positive": 1256
+  }
+}

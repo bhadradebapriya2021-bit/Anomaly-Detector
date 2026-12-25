@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+*.sqlite3*
+.venv/
+.runtime/
+python-runtime.zip
+pyserial.zip
+pip-*.whl
