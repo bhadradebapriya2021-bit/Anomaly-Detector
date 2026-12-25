@@ -25,7 +25,32 @@ USB_STATE = {"status": "Unavailable", "port": None}
 NETWORK_LAST = None
 HOST_DEVICE = {"available": False}
 HOST_HISTORY = []
+HOST_LOCK = threading.Lock()
 DC_BUNDLE = None
+
+
+def publish_host(data):
+    global HOST_DEVICE
+    data = {k: data.get(k) for k in ("uptime_seconds", "battery_voltage_mv", "discharge_mw")}
+    data.update(available=True, timestamp=datetime.now(timezone.utc).isoformat())
+    with connect() as db:
+        db.execute("INSERT INTO host_samples (timestamp, payload) VALUES (?, ?)",
+                   (data["timestamp"], json.dumps(data)))
+        db.execute("DELETE FROM host_samples WHERE id <= (SELECT COALESCE(MAX(id), 0) - 8640 FROM host_samples)")
+    with HOST_LOCK:
+        HOST_DEVICE = data
+        HOST_HISTORY.append(data)
+        del HOST_HISTORY[:-360]
+
+
+def restore_host_history():
+    with connect() as db:
+        rows = db.execute("SELECT payload FROM host_samples ORDER BY id DESC LIMIT 360").fetchall()
+    with HOST_LOCK:
+        samples = [json.loads(row["payload"]) for row in reversed(rows)]
+        HOST_HISTORY[:] = [{k: sample.get(k) for k in
+                            ("timestamp", "available", "uptime_seconds", "battery_voltage_mv", "discharge_mw")}
+                           for sample in samples]
 
 
 def usb_inventory():
@@ -77,36 +102,11 @@ ConvertTo-Json -InputObject $nodes -Compress
 
 def windows_basic_telemetry():
     import ctypes
-    from ctypes import wintypes
-
-    class PowerStatus(ctypes.Structure):
-        _fields_ = [("ACLineStatus", ctypes.c_byte), ("BatteryFlag", ctypes.c_byte),
-                    ("BatteryLifePercent", ctypes.c_ubyte), ("SystemStatusFlag", ctypes.c_byte),
-                    ("BatteryLifeTime", wintypes.DWORD), ("BatteryFullLifeTime", wintypes.DWORD)]
-
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    status = PowerStatus()
-    result = {"battery_percent": None, "power_online": None, "charging": None, "cpu_percent": None}
-    if kernel.GetSystemPowerStatus(ctypes.byref(status)):
-        ac, flags = status.ACLineStatus & 255, status.BatteryFlag & 255
-        result["power_online"] = bool(ac) if ac in (0, 1) else None
-        if flags != 128:
-            result["battery_percent"] = status.BatteryLifePercent if status.BatteryLifePercent <= 100 else None
-            result["charging"] = bool(flags & 8) if flags != 255 else None
-
-    def cpu_times():
-        idle, system, user = wintypes.FILETIME(), wintypes.FILETIME(), wintypes.FILETIME()
-        if not kernel.GetSystemTimes(ctypes.byref(idle), ctypes.byref(system), ctypes.byref(user)):
-            return None
-        def ticks(ft):
-            return (ft.dwHighDateTime << 32) | ft.dwLowDateTime
-        return ticks(idle), ticks(system) + ticks(user)
-
-    before = cpu_times()
-    time.sleep(0.25)
-    after = cpu_times()
-    if before and after and after[1] > before[1]:
-        result["cpu_percent"] = round(100 * (1 - (after[0] - before[0]) / (after[1] - before[1])), 1)
+    result = {"uptime_seconds": None}
+    working_time = ctypes.c_ulonglong()
+    if kernel.QueryUnbiasedInterruptTime(ctypes.byref(working_time)):
+        result["uptime_seconds"] = round(working_time.value / 10_000_000, 1)
     return result
 
 
@@ -117,17 +117,10 @@ def host_reader():
         return
     script = r"""
 $ErrorActionPreference = 'SilentlyContinue'
-$battery = Get-CimInstance Win32_Battery | Select-Object -First 1
 $status = Get-CimInstance -Namespace root/wmi -ClassName BatteryStatus | Where-Object Active | Select-Object -First 1
-$cpu = Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average
 $result = @{
-  battery_percent = $battery.EstimatedChargeRemaining
   battery_voltage_mv = $status.Voltage
   discharge_mw = $status.DischargeRate
-  charge_mw = $status.ChargeRate
-  power_online = $status.PowerOnline
-  charging = $status.Charging
-  cpu_percent = $cpu.Average
 }
 $result | ConvertTo-Json -Compress
 """
@@ -139,24 +132,15 @@ $result | ConvertTo-Json -Compress
                 creationflags=subprocess.CREATE_NO_WINDOW, check=True)
             data = json.loads(result.stdout.strip())
             data.update({k: v for k, v in windows_basic_telemetry().items() if v is not None})
-            for key in ("battery_voltage_mv", "discharge_mw", "charge_mw"):
+            for key in ("battery_voltage_mv", "discharge_mw"):
                 value = data.get(key)
                 if not isinstance(value, (int, float)) or value < 0 or value >= 0xFFFFFFFF:
                     data[key] = None
-            data["available"] = True
-            data["timestamp"] = datetime.now(timezone.utc).isoformat()
-            HOST_DEVICE.clear()
-            HOST_DEVICE.update(data)
-            HOST_HISTORY.append(dict(data))
-            del HOST_HISTORY[:-360]
+            publish_host(data)
         except (OSError, ValueError, subprocess.SubprocessError):
             try:
                 data = windows_basic_telemetry()
-                data.update(available=True, timestamp=datetime.now(timezone.utc).isoformat())
-                HOST_DEVICE.clear()
-                HOST_DEVICE.update(data)
-                HOST_HISTORY.append(dict(data))
-                del HOST_HISTORY[:-360]
+                publish_host(data)
             except OSError:
                 HOST_DEVICE.update(available=False)
         time.sleep(10)
@@ -247,6 +231,8 @@ def connect():
 
 def init_db():
     with connect() as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS host_samples (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp TEXT NOT NULL, payload TEXT NOT NULL)""")
         db.execute("""CREATE TABLE IF NOT EXISTS dc_readings (
             id INTEGER PRIMARY KEY, timestamp TEXT NOT NULL, source TEXT NOT NULL,
             voltage REAL NOT NULL, current REAL NOT NULL, power REAL NOT NULL,
@@ -403,7 +389,9 @@ class Handler(BaseHTTPRequestHandler):
             active = NETWORK_LAST is not None and time.monotonic() - NETWORK_LAST < 15
             return self.respond(200, {"usb": USB_STATE, "network": "Receiving" if active else "Disconnected"})
         if path == "/api/host":
-            return self.respond(200, {**HOST_DEVICE, "history": list(HOST_HISTORY)})
+            with HOST_LOCK:
+                data = {**HOST_DEVICE, "history": list(HOST_HISTORY)}
+            return self.respond(200, data)
         if path == "/api/model-evaluation":
             report = ROOT / "models" / "dc_v2" / "test.json"
             if not report.exists():
@@ -459,6 +447,7 @@ def main():
         except ImportError:
             parser.error("Install optional dependencies with pip install -r requirements.txt")
     init_db()
+    restore_host_history()
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     threading.Thread(target=host_reader, daemon=True).start()
     if args.demo:

@@ -36,6 +36,12 @@ runtime, then system Python. The portable runtime is not included in Git.
 - **DC detection** uses voltage, current and commanded operating state to score readings.
 - **Storage** keeps meter readings and alerts in a local SQLite database.
 
+On Windows, the app automatically monitors the computer running it. Select
+**This computer** in Usage to chart system working time, battery voltage
+or battery discharge power when Windows exposes it. Devices shows the current readings.
+Samples are collected roughly every 10 seconds and retained in SQLite for
+about a day. The chart loads the latest 360 samples after a restart.
+
 Windows cannot generally measure a USB peripheral's actual current or
 wall-socket power. An external meter is required for those measurements.
 

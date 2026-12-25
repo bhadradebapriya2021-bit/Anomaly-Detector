@@ -77,9 +77,9 @@ button:hover,select:hover{background:#23354a;border-color:#5edcb755}button:focus
 <div class="toolbar"><h2>Usage</h2><select id="source" aria-label="Device"><option value="">Latest device</option></select></div>
 <div class="cards" id="metrics"></div>
 <div class="panel">
-<div class="toolbar"><h3 id="chartTitle">Power usage</h3><div class="controls chart-controls"><select id="range" aria-label="Time range"><option value="60">Last 60 readings</option><option value="300">Last 300 readings</option><option value="30">Last 30 readings</option></select><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button><button id="reset">Reset</button></div></div>
+<div class="toolbar"><h3 id="chartTitle">Power usage</h3><div class="controls"><select id="hostMetric" aria-label="Windows telemetry metric" hidden><option value="uptime">System working time</option><option value="voltage">Battery voltage</option><option value="power">Battery discharge power</option></select><div class="controls chart-controls"><select id="range" aria-label="Time range"><option value="60">Last 60 readings</option><option value="300">Last 300 readings</option><option value="30">Last 30 readings</option></select><button id="zoomIn" aria-label="Zoom in">+</button><button id="zoomOut" aria-label="Zoom out">−</button><button id="reset">Reset</button></div></div></div>
 <div class="chartbox"><canvas id="chart" aria-label="Interactive power chart"></canvas><div id="tip" class="tip"></div><div id="chartEmpty" class="chart-empty" hidden><svg class="empty-art" viewBox="0 0 84 54" fill="none" aria-hidden="true"><path d="M3 46H81M3 26H81M3 6H81" stroke="currentColor" opacity=".3"/><path d="m5 39 15-8 13 4 14-16 12 7L79 9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><strong>No readings yet</strong><small>Connect a meter to view power usage.</small></div></div>
-<div class="legend"><span><i class="swatch"></i>Active power</span><span><i class="swatch" style="background:#8aa8ff"></i>Rolling average</span><span class="tag">● Anomaly</span><span>Scroll to zoom · Drag to pan</span></div>
+<div class="legend"><span><i class="swatch"></i><span id="seriesLabel">Active power</span></span><span><i class="swatch" style="background:#8aa8ff"></i>Rolling average</span><span class="tag" id="anomalyLegend">● Anomaly</span><span>Scroll to zoom · Drag to pan</span></div>
 </div>
 <div class="panel" id="evaluationPanel" style="margin-top:18px" hidden>
 <div class="toolbar"><h3>Model evaluation</h3><span class="badge type-tag" id="evalVersion"></span></div>
@@ -221,10 +221,13 @@ function renderDevices(){
  });
 }
 function batteryPower(h){
- if(typeof h.discharge_mw==='number'&&h.discharge_mw>0)return h.discharge_mw/1000;
- if(typeof h.charge_mw==='number'&&h.charge_mw>0)return h.charge_mw/1000;
- if(h.discharge_mw===0||h.charge_mw===0)return 0;
+ if(typeof h.discharge_mw==='number'&&h.discharge_mw>=0)return h.discharge_mw/1000;
  return null;
+}
+function duration(seconds){
+ if(seconds==null)return '—';
+ const s=Math.floor(seconds),h=Math.floor(s/3600),m=Math.floor(s%3600/60);
+ return [h,m,s%60].map(v=>String(v).padStart(2,'0')).join(':');
 }
 function renderHostDevice(list){
  const panel=document.createElement('div');panel.className='panel device';
@@ -232,12 +235,9 @@ function renderHostDevice(list){
  head.innerHTML='<div class="device-title"><h3>This computer</h3><span class="badge live"><i class="live-dot"></i>Live</span><span class="badge type-tag">Windows</span></div>';
  const grid=document.createElement('div');grid.className='device-grid';
  const specs=[
-  ['Battery level',host.battery_percent,'%', 'energy',1],
+  ['System working time',duration(host.uptime_seconds),'','usage',0],
   ['Battery voltage',host.battery_voltage_mv==null?null:host.battery_voltage_mv/1000,'V','current',2],
-  ['Battery power',batteryPower(host),'W','bolt',1],
-  ['CPU load',host.cpu_percent,'%', 'device',1],
-  ['Power source',host.power_online==null?null:host.power_online?'AC connected':'Battery','', 'factor',0],
-  ['Charging',host.charging==null?null:host.charging?'Yes':'No','', 'wave',0]
+  ['Battery discharge power',batteryPower(host),'W','bolt',1]
  ];
  specs.forEach(([label,value,unit,symbol,n])=>{
   const card=document.createElement('div');card.className='metric-card';
@@ -246,10 +246,8 @@ function renderHostDevice(list){
   const ico=document.createElement('span');ico.className='metric-icon';ico.innerHTML=icon(symbol);top.append(name,ico);
   const val=document.createElement('div');val.className='value';val.textContent=(typeof value==='number'?fmt(value,n):value??'—')+' ';
   const u=document.createElement('span');u.className='unit';u.textContent=unit;val.append(u);card.append(top,val);
-  const key=label==='Battery level'?'battery_percent':label==='CPU load'?'cpu_percent':null;
-  if(key){const track=document.createElement('div');track.className='range-track';const band=document.createElement('span');band.className='range-band';band.style.left='0';band.style.right='0';track.append(band);const mark=document.createElement('span');mark.className='range-marker good';mark.style.left=Math.max(2,Math.min(98,value||0))+'%';track.append(mark);card.append(track)}
-  else if(label==='Battery power'||label==='Battery voltage'){
-   const vals=(host.history||[]).map(h=>label==='Battery power'?batteryPower(h):h.battery_voltage_mv==null?null:h.battery_voltage_mv/1000).filter(v=>v!==null);
+  if(label==='Battery discharge power'||label==='Battery voltage'){
+   const vals=(host.history||[]).map(h=>label==='Battery discharge power'?batteryPower(h):h.battery_voltage_mv==null?null:h.battery_voltage_mv/1000).filter(v=>v!==null);
    const graph=document.createElement('div');graph.innerHTML=sparkline(vals,false);card.append(graph);
   }
   grid.append(card);
@@ -274,8 +272,16 @@ function options(node,names,first){
  node.value=names.includes(old)?old:'';
 }
 function selected(){return el('source').value||rows.at(-1)?.source||(host.available?HOST_ID:null)}
+function hostMetricValue(h){
+ switch(el('hostMetric').value){
+  case 'voltage':return h.battery_voltage_mv==null?null:h.battery_voltage_mv/1000;
+  case 'power':return batteryPower(h);
+  default:return h.uptime_seconds??null;
+ }
+}
+function chartUnit(){return selected()===HOST_ID?({uptime:'s',voltage:'V',power:'W'}[el('hostMetric').value]||'s'):'W'}
 function deviceRows(){
- if(selected()===HOST_ID)return (host.history||[]).filter(h=>batteryPower(h)!==null).map(h=>({timestamp:h.timestamp,power:batteryPower(h),source:HOST_ID,anomaly:false}));
+ if(selected()===HOST_ID)return (host.history||[]).map(h=>({timestamp:h.timestamp,power:hostMetricValue(h),source:HOST_ID,anomaly:false})).filter(h=>h.power!==null&&Number.isFinite(h.power));
  return rows.filter(r=>r.source===selected())
 }
 function draw(){
@@ -291,7 +297,7 @@ function draw(){
  const max=Math.max(0.1,...data.map(p=>p.power))*1.12;
  const x=i=>l+(r-l)*i/Math.max(1,data.length-1),y=v=>b-(b-t)*v/max;
  ctx.strokeStyle='#29384d';ctx.fillStyle='#a3b2c8';
- for(let i=0;i<=4;i++){let yy=y(max*i/4);ctx.beginPath();ctx.moveTo(l,yy);ctx.lineTo(r,yy);ctx.stroke();ctx.fillText(Number((max*i/4).toPrecision(3))+' W',0,yy+4)}
+ for(let i=0;i<=4;i++){let yy=y(max*i/4);ctx.beginPath();ctx.moveTo(l,yy);ctx.lineTo(r,yy);ctx.stroke();ctx.fillText(Number((max*i/4).toPrecision(3))+' '+chartUnit(),0,yy+4)}
  el('chartEmpty').hidden=!!data.length;
  if(!data.length)return;
  function path(vals){
@@ -315,11 +321,15 @@ function render(){
  options(el('alertSource'),[...new Set([...names,...alerts.map(r=>r.source)])],'All devices');
  const last=deviceRows().at(-1);
  const isHost=selected()===HOST_ID;
- el('chartTitle').textContent=isHost?'Battery power':'Power usage';
+ const hostLabel={uptime:'System working time',voltage:'Battery voltage',power:'Battery discharge power'}[el('hostMetric').value];
+ el('hostMetric').hidden=!isHost;
+ el('chartTitle').textContent=isHost?hostLabel:'Power usage';
+ el('seriesLabel').textContent=isHost?hostLabel:'Active power';
+ el('anomalyLegend').hidden=isHost;
  const values=deviceRows(),peak=values.length?Math.max(...values.map(v=>v.power)):null;
  const fresh=last&&Date.now()-Date.parse(last.timestamp)<30000;
  const energy=last?.energy==null?null:last.energy*(last.profile==='dc'?1000:1);
- cards(el('metrics'),isHost?[['Battery power',fmt(batteryPower(host)),'W'],['Peak battery power',fmt(peak),'W'],['Battery level',fmt(host.battery_percent,0),'%'],['System status',host.available?'Live':'Unavailable','']]:[['Current load',fmt(last?.power,2),'W'],['Peak power',fmt(peak,2),'W'],['Session energy',fmt(energy,3),last?.profile==='dc'?'Wh':'kWh'],['System status',!last?'Waiting':fresh?(last.anomaly?'Flagged':'Live'):'Offline','']]);
+ cards(el('metrics'),isHost?[['System working time',duration(host.uptime_seconds),''],['Battery voltage',fmt(host.battery_voltage_mv==null?null:host.battery_voltage_mv/1000,2),'V'],['Battery discharge power',fmt(batteryPower(host)),'W']]:[['Current load',fmt(last?.power,2),'W'],['Peak power',fmt(peak,2),'W'],['Session energy',fmt(energy,3),last?.profile==='dc'?'Wh':'kWh'],['System status',!last?'Waiting':fresh?(last.anomaly?'Flagged':'Live'):'Offline','']]);
  const body=el('alerts');body.replaceChildren();
  const filtered=alerts.filter(a=>!el('alertSource').value||a.source===el('alertSource').value).reverse();
  if(!filtered.length){const tr=body.insertRow();const td=tr.insertCell();td.colSpan=6;td.className='table-empty';td.innerHTML='<span class="check-icon">✓</span>'+(rows.length?'No anomalies detected':'No anomalies recorded · Waiting for readings')}
@@ -334,6 +344,7 @@ document.querySelectorAll('.nav').forEach(btn=>btn.onclick=()=>{
  if(btn.dataset.view==='devices')scanUsb();
 });
 el('source').onchange=()=>{offset=0;render()};
+el('hostMetric').onchange=()=>{offset=0;render()};
 el('alertSource').onchange=render;
 el('range').onchange=()=>{windowSize=Number(el('range').value);offset=0;draw()};
 function zoom(f){windowSize=Math.max(10,Math.min(300,Math.round(windowSize*f)));draw()}
@@ -349,7 +360,7 @@ canvas.onpointermove=e=>{
  if(drag){offset=Math.max(0,drag.offset+Math.round((e.offsetX-drag.x)*windowSize/(plot.r-plot.l)));draw();return}
  const rect=canvas.getBoundingClientRect(),px=e.clientX-rect.left;
  const i=Math.max(0,Math.min(plot.data.length-1,Math.round((px-plot.l)/(plot.r-plot.l)*(plot.data.length-1))));
- const p=plot.data[i];tip.textContent=when(p.timestamp)+' · '+fmt(p.power)+' W'+(p.anomaly?' · Anomaly':'');
+ const p=plot.data[i];tip.textContent=when(p.timestamp)+' · '+fmt(p.power,2)+' '+chartUnit()+(p.anomaly?' · Anomaly':'');
  tip.style.display='block';tip.style.left=Math.max(0,Math.min(rect.width-tip.offsetWidth,plot.x(i)+10))+'px';tip.style.top='8px';
 };
 let refreshing=false;
