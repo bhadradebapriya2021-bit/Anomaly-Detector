@@ -13,6 +13,9 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+import dc_engine
 
 ROOT = Path(__file__).resolve().parent
 DB = ROOT / "monitor.sqlite3"
@@ -167,10 +170,10 @@ def usb_reader():
                 deadline = time.monotonic() + 12
                 while time.monotonic() < deadline:
                     line = stream.readline().decode("utf-8", errors="replace").strip()
-                    if not line.startswith("ENERGY_V1 "):
+                    if not line.startswith(("ENERGY_V1 ", "DC_ENERGY_V1 ")):
                         continue
                     try:
-                        ingest(json.loads(line[len("ENERGY_V1 "):]), "usb")
+                        process_serial_line(line)
                     except (ValueError, UnicodeError):
                         continue
                     deadline = time.monotonic() + 15
@@ -197,6 +200,15 @@ def usb_reader():
         except OSError:
             pass
         time.sleep(5)
+
+
+def process_serial_line(line):
+    """Decode a supported framed serial message; reject unrecognised frames."""
+    prefix, separator, body = line.partition(" ")
+    if not separator or prefix not in ("ENERGY_V1", "DC_ENERGY_V1"):
+        raise ValueError("Unknown serial frame")
+    payload = json.loads(body)
+    return ingest_dc(payload, "usb") if prefix == "DC_ENERGY_V1" else ingest(payload, "usb")
 
 
 def ml_check(values, source, db):
@@ -238,6 +250,7 @@ def init_db():
             energy REAL, operating_state TEXT NOT NULL, anomaly INTEGER NOT NULL,
             reason TEXT NOT NULL, score REAL NOT NULL, dismissed INTEGER NOT NULL DEFAULT 0,
             transport TEXT NOT NULL)""")
+        dc_engine.init_schema(db)
         db.execute("""CREATE TABLE IF NOT EXISTS readings (
             id INTEGER PRIMARY KEY, timestamp TEXT NOT NULL, source TEXT NOT NULL,
             voltage REAL NOT NULL, current REAL NOT NULL, power REAL NOT NULL,
@@ -300,19 +313,15 @@ def ingest(payload, transport="network"):
         return {"id": cursor.lastrowid, "timestamp": timestamp, "anomaly": anomaly, "reason": reason, "score": score}
 
 
-def ingest_dc(payload):
-    """Score a DC reading with the separately trained, state-conditioned model."""
-    global DC_BUNDLE
+def ingest_dc(payload, transport="network"):
+    """Persist raw DC telemetry immediately and queue background analysis."""
     if not isinstance(payload, dict):
         raise ValueError("Expected a JSON object")
     source = payload.get("device_id")
-    state = payload.get("operating_state")
     if not isinstance(source, str) or not source.strip() or len(source) > 60:
         raise ValueError("device_id must be a string of 1–60 characters")
-    if state not in ("standby", "fan", "fan_lamp"):
-        raise ValueError("Unknown operating_state")
     values = []
-    for key, limit in (("voltage_v", 1000), ("current_a", 1000)):
+    for key, limit in (("voltage_v", 26), ("current_a", 4)):
         v = payload.get(key)
         if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not 0 <= v <= limit:
             raise ValueError(f"Invalid {key}")
@@ -321,37 +330,122 @@ def ingest_dc(payload):
     if energy is not None and (isinstance(energy, bool) or not isinstance(energy, (int, float))
                                or not math.isfinite(energy) or energy < 0):
         raise ValueError("Invalid energy_wh")
-    with LOCK:
-        if DC_BUNDLE is None:
-            import sys
-            if str(ROOT) not in sys.path:
-                sys.path.insert(0, str(ROOT))
-            import dc_model
-            DC_BUNDLE = dc_model.load_model()
-        import dc_model
-        result = dc_model.predict(DC_BUNDLE, *values, state)
-        timestamp = datetime.now(timezone.utc).isoformat()
-        reason = "DC Isolation Forest flagged unusual readings" if result["anomaly"] else "Within learned DC baseline"
-        with connect() as db:
-            cursor = db.execute("""INSERT INTO dc_readings
+    uptime = payload.get("uptime_ms")
+    if uptime is not None and (isinstance(uptime, bool) or not isinstance(uptime, int) or uptime < 0):
+        raise ValueError("Invalid uptime_ms")
+    requested_state = payload.get("operating_state")
+    if requested_state is not None and requested_state not in dc_engine.MODEL_STATES:
+        raise ValueError("Unknown operating_state")
+    with LOCK, connect() as db:
+        source = source.strip()
+        config = dc_engine.get_config(db, source)
+        state = config["operating_state"] if config else requested_state or "unconfigured"
+        profile = config["profiles"].get(state) if config else None
+        model_state = profile.get("model_state") if profile else requested_state
+        timestamp = dc_engine.utc_now()
+        cursor = db.execute("""INSERT INTO dc_readings
                 (timestamp,source,voltage,current,power,energy,operating_state,anomaly,reason,score,transport)
                 VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-                (timestamp, source.strip(), *values, values[0] * values[1],
-                 None if energy is None else energy / 1000, state, int(result["anomaly"]),
-                 reason, result["score"], "network"))
-        return {"id": cursor.lastrowid, "timestamp": timestamp, "reason": reason, **result}
+                (timestamp, source, *values, values[0] * values[1],
+                 None if energy is None else energy / 1000, state, 0,
+                 "Analysis pending", 0, transport))
+        reading_id = cursor.lastrowid
+        snapshot = {"profile": profile, "model_state": model_state, "uptime_ms": uptime}
+        db.execute("INSERT INTO dc_pending(reading_id,snapshot) VALUES(?,?)", (reading_id, json.dumps(snapshot)))
+        return {"id": reading_id, "timestamp": timestamp, "analysis_status": "pending"}
+
+
+def analyze_dc_one():
+    """Single background consumer. Raw rows remain available during inference."""
+    global DC_BUNDLE
+    with connect() as db:
+        pending = db.execute("""SELECT p.snapshot, d.* FROM dc_pending p
+            JOIN dc_readings d ON d.id=p.reading_id ORDER BY d.id LIMIT 1""").fetchone()
+        if not pending:
+            return False
+        row = dict(pending)
+        snapshot = json.loads(row.pop("snapshot"))
+        history = [dict(r) for r in reversed(db.execute("""SELECT timestamp,power,operating_state
+            FROM dc_readings WHERE source=? AND id<? ORDER BY id DESC LIMIT 60""",
+            (row["source"], row["id"])).fetchall())]
+    profile = snapshot["profile"]
+    model = {"status": "unconfigured", "anomaly": False, "score": None, "version": None}
+    if snapshot["model_state"]:
+        try:
+            import dc_model
+            if DC_BUNDLE is None:
+                DC_BUNDLE = dc_model.load_model()
+            prediction = dc_model.predict(DC_BUNDLE, row["voltage"], row["current"], snapshot["model_state"])
+            model = {"status": "scored", "anomaly": bool(prediction["anomaly"]),
+                     "score": prediction["score"], "version": prediction["model_version"]}
+        except (ImportError, OSError, ValueError):
+            model["status"] = "unavailable"
+    twin = dc_engine.twin_compare(row["voltage"], row["current"], profile)
+    classification = dc_engine.classify(history, row, profile, model["anomaly"])
+    kind = classification["kind"]
+    anomaly = bool(model["anomaly"] or twin["status"] == "deviation" or kind)
+    reason = kind.replace("_", " ").capitalize() if kind else (
+        "Digital Twin range deviation" if twin["status"] == "deviation" else
+        "Within configured baseline" if profile else "Operating profile unconfigured")
+    details = {"model": model, "twin": twin, "classification": classification,
+               "uptime_ms": snapshot["uptime_ms"]}
+    with LOCK, connect() as db:
+        db.execute("UPDATE dc_readings SET anomaly=?,reason=?,score=? WHERE id=?",
+                   (int(anomaly), reason, model["score"] or 0, row["id"]))
+        db.execute("INSERT OR REPLACE INTO dc_analysis(reading_id,details) VALUES(?,?)",
+                   (row["id"], json.dumps(details)))
+        dc_engine.enqueue(db, row["source"], row["id"], kind or ("unclassified" if anomaly else None), row["timestamp"])
+        db.execute("DELETE FROM dc_pending WHERE reading_id=?", (row["id"],))
+    return True
 
 
 def combined_readings(alerts_only=False):
     where = "WHERE anomaly=1 AND dismissed=0" if alerts_only else ""
     with connect() as db:
         ac = [dict(row) for row in db.execute(f"SELECT * FROM readings {where} ORDER BY id DESC LIMIT 300")]
-        dc = [dict(row) for row in db.execute(f"SELECT * FROM dc_readings {where} ORDER BY id DESC LIMIT 300")]
+        dc = [dict(row) for row in db.execute(f"""SELECT d.*, a.details FROM dc_readings d
+            LEFT JOIN dc_analysis a ON a.reading_id=d.id {where} ORDER BY d.id DESC LIMIT 300""")]
     for row in ac:
         row["profile"] = "ac"
     for row in dc:
+        details = row.pop("details")
+        row["analysis"] = json.loads(details) if details else None
         row.update(profile="dc", frequency=None, power_factor=None)
     return sorted(ac + dc, key=lambda r: r["timestamp"])[-300:]
+
+
+def investigation_worker():
+    while True:
+        analyzed = worked = False
+        try:
+            analyzed = analyze_dc_one()
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            # A bad record must not block later readings indefinitely.
+            with LOCK, connect() as db:
+                pending = db.execute("SELECT reading_id FROM dc_pending ORDER BY reading_id LIMIT 1").fetchone()
+                if pending:
+                    rid = pending["reading_id"]
+                    db.execute("UPDATE dc_readings SET reason='Analysis failed' WHERE id=?", (rid,))
+                    db.execute("INSERT OR REPLACE INTO dc_analysis VALUES(?,?)",
+                               (rid, json.dumps({"status": "failed", "error": type(exc).__name__})))
+                    db.execute("DELETE FROM dc_pending WHERE reading_id=?", (rid,))
+                    analyzed = True
+        except sqlite3.Error:
+            pass
+        try:
+            with LOCK, connect() as db:
+                worked = dc_engine.investigate_one(db)
+        except (ValueError, KeyError, TypeError) as exc:
+            with LOCK, connect() as db:
+                job = db.execute("SELECT id FROM investigations WHERE status='pending' ORDER BY id LIMIT 1").fetchone()
+                if job:
+                    db.execute("UPDATE investigations SET status='failed',report=? WHERE id=?",
+                               (json.dumps({"qualification": "Investigation failed: "+type(exc).__name__}), job["id"]))
+                    worked = True
+        except sqlite3.Error:
+            pass
+        if not worked and not analyzed:
+            time.sleep(1)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -368,6 +462,16 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path == "/":
             return self.respond(200, (ROOT / "dashboard.html").read_bytes(), "text/html; charset=utf-8")
+        if path == "/dc_views.js":
+            return self.respond(200, (ROOT / "dc_views.js").read_bytes(), "text/javascript; charset=utf-8")
+        if path == "/api/dc-views":
+            with connect() as db:
+                sources = [r["source"] for r in db.execute("SELECT DISTINCT source FROM dc_readings")]
+                configs = {r["source"]: json.loads(r["config"]) for r in db.execute("SELECT * FROM dc_config")}
+                jobs = [dict(r) for r in db.execute("SELECT * FROM investigations ORDER BY id DESC LIMIT 100")]
+            for job in jobs:
+                job["report"] = json.loads(job["report"]) if job["report"] else None
+            return self.respond(200, {"sources": sources, "configs": configs, "investigations": jobs})
         if path == "/api/health":
             return self.respond(200, {"status": "ok"})
         if path == "/api/connections":
@@ -390,6 +494,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         global NETWORK_LAST
+        if urlparse(self.path).path == "/api/dc-config":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 16384:
+                    raise ValueError("Invalid body length")
+                payload = json.loads(self.rfile.read(length))
+                source = payload.get("device_id")
+                if not isinstance(source, str) or not source.strip() or len(source) > 60:
+                    raise ValueError("Invalid device_id")
+                with LOCK, connect() as db:
+                    config = dc_engine.save_config(db, source.strip(), payload.get("config"))
+                return self.respond(200, config)
+            except (ValueError, AttributeError, UnicodeError) as exc:
+                return self.respond(400, {"error": str(exc)})
         if urlparse(self.path).path == "/api/alerts/reset":
             with LOCK, connect() as db:
                 count = db.execute("UPDATE readings SET dismissed=1 WHERE anomaly=1 AND dismissed=0").rowcount
@@ -434,6 +552,7 @@ def main():
     restore_host_history()
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     threading.Thread(target=host_reader, daemon=True).start()
+    threading.Thread(target=investigation_worker, daemon=True).start()
     try:
         import serial
     except ImportError:
