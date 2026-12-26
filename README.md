@@ -80,11 +80,9 @@ Training overwrites the v2 model. Avoid tuning against the test split.
 ## Other commands
 
 ```powershell
-.\start.cmd --demo
 .\.venv\Scripts\python.exe -m unittest -v
 ```
 
-The demo flag generates AC test readings, which are excluded from the
-dashboard's physical device list. For Wi-Fi ingestion on a trusted LAN, use
+For Wi-Fi ingestion on a trusted LAN, use
 `.\start.cmd --host 0.0.0.0`. The local API has no authentication or TLS;
 do not expose it to the internet.

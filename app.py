@@ -1,8 +1,7 @@
-"""Local electricity monitor. Run with python app.py --demo."""
+"""Local electricity monitor."""
 import argparse
 import json
 import math
-import random
 import sqlite3
 import subprocess
 import sys
@@ -355,20 +354,6 @@ def combined_readings(alerts_only=False):
     return sorted(ac + dc, key=lambda r: r["timestamp"])[-300:]
 
 
-def simulate():
-    energy = 0.0
-    tick = 0
-    while True:
-        power = random.gauss(420, 9) if tick % 45 not in (40, 41, 42) else 920 + random.uniform(-15, 15)
-        voltage = random.uniform(229, 233)
-        pf = 0.96
-        energy += power * 2 / 3600000
-        ingest(dict(source="simulator", voltage=round(voltage, 2), current=round(power / (voltage * pf), 3),
-                    power=round(power, 2), energy=round(energy, 6), frequency=50, power_factor=pf), "simulation")
-        tick += 1
-        time.sleep(2)
-
-
 class Handler(BaseHTTPRequestHandler):
     def respond(self, status, obj, content_type="application/json"):
         body = json.dumps(obj).encode() if content_type == "application/json" else obj
@@ -433,7 +418,6 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     global MODEL
     parser = argparse.ArgumentParser()
-    parser.add_argument("--demo", action="store_true", help="Generate simulated readings")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--ml", action="store_true", help="Enable optional scikit-learn Isolation Forest")
@@ -450,8 +434,6 @@ def main():
     restore_host_history()
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     threading.Thread(target=host_reader, daemon=True).start()
-    if args.demo:
-        threading.Thread(target=simulate, daemon=True).start()
     try:
         import serial
     except ImportError:
